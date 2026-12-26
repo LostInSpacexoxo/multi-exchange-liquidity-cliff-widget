@@ -52,6 +52,6 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:live": "npm run build && node scripts/live.mjs",
     "verify:package": "npm run build && node scripts/verify.mjs",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   }
 }
