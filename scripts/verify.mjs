@@ -9,6 +9,7 @@ function run(cmd, args, cwd = dir) {
   return execFileSync(cmd, args, {
     cwd,
     encoding: "utf8",
+    env: { ...process.env, npm_config_cache: join(dir, "cache") },
     stdio: ["ignore", "pipe", "inherit"],
   });
 }
@@ -28,11 +29,22 @@ try {
     /\/workspace|\/home\/box|[A-Z]:\\Users\\|file:\/\//i,
     /-----BEGIN [^-]*PRIVATE KEY-----|_authToken\s*=|(?:gh[pousr]|npm)_[A-Za-z0-9]{28,}|AKIA[A-Z0-9]{16}/i,
     /(?:api[_-]?(?:secret|key)|private[_-]?key|passphrase|password|token)\s*["']?\s*[:=]\s*["'][^"'\n]{4,}["']/i,
+    /(?:api[_-]?(?:secret|key)|private[_-]?key|passphrase|password|token)\s*=\s*[A-Za-z0-9+/_-]{16,}/i,
+    /https?:\/\/[^/\s]+:[^/\s]+@|Bearer\s+[A-Za-z0-9._-]{20,}/i,
     /(?:from\s+|import\()["'](?:node:test|nock|jsdom)["']/,
   ];
+  assert.ok(files.includes("package/LICENSE"));
+  assert.ok(files.includes("package/README.md"));
   for (const file of files) {
     assert.ok(allowed.test(file), "Unexpected tar member " + file);
     const contents = run("tar", ["-xOzf", tarball, file]);
+    if (file === "package/dist/widget.js") {
+      assert.match(contents, /MultiExchangeLiquidityCliffWidget/);
+      assert.doesNotMatch(
+        contents,
+        /API_SECRET|PRIVATE_KEY|submitOrder|node:crypto/,
+      );
+    }
     assert.ok(
       !forbidden.some((re) => re.test(contents)),
       "Disallowed content in " + file,
