@@ -48,7 +48,11 @@ test("ten real public clients parse their venue envelopes without authentication
   get("api-aws.huobi.pro", "/market/depth", { status: "ok", tick: book });
   get("api.binance.com", "/api/v3/depth", book);
   get("api.bybit.com", "/v5/market/orderbook", { retCode: 0, result: short });
-  get("www.okx.com", "/api/v5/market/books", { code: "0", msg: "", data: [book] });
+  get("www.okx.com", "/api/v5/market/books", {
+    code: "0",
+    msg: "",
+    data: [book],
+  });
   get("api.bitget.com", "/api/v3/market/orderbook", {
     code: "00000",
     data: short,

@@ -15,3 +15,6 @@ Deliver a typed Node ESM library, CLI, and framework-free browser widget for com
 
 ## Test plan
 Exercise calculations, malformed books, fixtures, isolated failures, embeds, CLI, risk and journal behavior offline. Inspect actual SDK order serialization and attribution with local mocks. Check the live-test refusal without opt-in. Run typecheck, build, lint, offline tests and a clean tarball installation with CLI, import and declaration checks. Do not contact production exchanges.
+
+## Implementation details
+Use a caller-supplied tick and size, reject misalignment or crossing, and enforce $25 per order, $50 rolling hour, $100 rolling day and three open or uncertain orders per local journal. Require matching credentials for cancellation. Price bands use a mean venue mid for aggregate metrics and flag incomplete reach. Spot snapshots use USDT except USD on Coinbase and Kraken. Hyperliquid uses the native perpetual market.
