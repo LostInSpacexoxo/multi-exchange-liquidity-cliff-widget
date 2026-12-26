@@ -13,6 +13,8 @@ import { caps, type Plan } from "./plan.js";
 import { marketFor, venues, type Venue } from "./books.js";
 import { broker } from "./trading.js";
 
+export class JournalError extends Error {}
+
 interface Entry {
   venue: Venue;
   symbol: string;
@@ -38,19 +40,23 @@ function read(path: string): Entry[] {
     throw e;
   }
   const entries: Entry[] = JSON.parse(raw);
+  if (!Array.isArray(entries)) throw new JournalError("Invalid journal");
   for (const e of entries) {
     if (
       !venues.includes(e.venue) ||
       !marketFor(e.venue, e.symbol) ||
       !Number.isSafeInteger(e.created) ||
+      e.created <= 0 ||
       !/^[a-f0-9]{64}$/.test(e.owner) ||
       !["pending", "open", "closed"].includes(e.state) ||
       (e.state !== "pending" &&
-        (!e.id || !/^[a-zA-Z0-9_-]{1,128}$/.test(e.id))) ||
+        (typeof e.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(e.id))) ||
+      typeof e.usd !== "string" ||
+      !/^\d+(\.\d+)?$/.test(e.usd) ||
       !new Money(e.usd).gt(0) ||
       new Money(e.usd).gt(caps.orderUsd)
     )
-      throw Error("Invalid journal");
+      throw new JournalError("Invalid journal");
   }
   return entries;
 }
@@ -59,9 +65,9 @@ function reserve(entries: Entry[], plan: Plan, owner: string) {
   const now = Date.now();
   const usd = new Money(plan.price).times(plan.size);
   if (!usd.eq(plan.usd) || !usd.gt(0) || usd.gt(caps.orderUsd))
-    throw Error("Per-order cap exceeded");
+    throw new JournalError("Per-order cap exceeded");
   if (entries.filter((e) => e.state !== "closed").length >= caps.open)
-    throw Error("Open order cap exceeded");
+    throw new JournalError("Open order cap exceeded");
   for (const [hours, cap] of [
     [1, caps.hourUsd],
     [24, caps.dayUsd],
@@ -69,7 +75,10 @@ function reserve(entries: Entry[], plan: Plan, owner: string) {
     const sum = entries
       .filter((e) => now - e.created <= hours * hour)
       .reduce((total, e) => total.plus(e.usd), usd);
-    if (sum.gt(cap)) throw Error("Rolling notional cap exceeded");
+    if (sum.gt(cap))
+      throw new JournalError(
+        `Rolling ${hours}h notional cap exceeded ($${cap})`,
+      );
   }
   const entry: Entry = {
     created: now,
@@ -130,7 +139,8 @@ export async function execute(
       (e) =>
         e.state === "open" && e.id === action.id && e.venue === action.venue,
     );
-    if (matches.length !== 1) throw Error("Expected exactly one owned order");
+    if (matches.length !== 1)
+      throw new JournalError("Expected exactly one owned order");
     const [entry] = matches;
     if (live) {
       const client = await connect(
@@ -139,9 +149,9 @@ export async function execute(
         process.env,
       );
       if (entry.owner !== client.owner)
-        throw Error("Credentials differ from submitting account");
+        throw new JournalError("Credentials differ from submitting account");
       if (!(await client.cancel(action.id)))
-        throw Error("Cancellation not confirmed");
+        throw new JournalError("Cancellation not confirmed");
       entry.state = "closed";
       persist();
     }

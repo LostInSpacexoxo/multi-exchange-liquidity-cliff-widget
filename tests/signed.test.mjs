@@ -197,3 +197,118 @@ test("Hyperliquid includes the approved Siebly builder on the signed order and s
   });
   assert.equal(actions.find((a) => a.type === "setReferrer")?.code, "SIEBLY");
 });
+
+const cancels = {
+  gateio: [
+    "delete",
+    "/api/v4/spot/orders/123",
+    { id: orderId, status: "cancelled" },
+  ],
+  kucoin: [
+    "delete",
+    "/api/v1/hf/orders/sync/123",
+    { code: "200000", data: { orderId, status: "done" } },
+  ],
+  coinbase: [
+    "post",
+    "/api/v3/brokerage/orders/batch_cancel",
+    { results: [{ success: true, order_id: orderId }] },
+    "/api/v3/brokerage/orders/historical/123",
+    { order: { order_id: orderId, status: "CANCELLED" } },
+  ],
+  kraken: [
+    "post",
+    "/0/private/CancelOrder",
+    { error: [], result: { count: 1 } },
+  ],
+  htx: [
+    "post",
+    "/v1/order/orders/123/submitcancel",
+    { status: "ok", data: orderId },
+    "/v1/order/orders/123",
+    { status: "ok", data: { id: 123, state: "canceled" } },
+  ],
+  binance: ["delete", "/api/v3/order", { orderId: 123, status: "CANCELED" }],
+  bybit: [
+    "post",
+    "/v5/order/cancel",
+    { retCode: 0, result: { orderId } },
+    "/v5/order/history",
+    { retCode: 0, result: { list: [{ orderId, orderStatus: "Cancelled" }] } },
+  ],
+  okx: [
+    "post",
+    "/api/v5/trade/cancel-order",
+    { code: "0", msg: "", data: [{ ordId: orderId, sCode: "0" }] },
+    "/api/v5/trade/order",
+    { code: "0", msg: "", data: [{ ordId: orderId, state: "canceled" }] },
+  ],
+  bitget: [
+    "post",
+    "/api/v2/spot/trade/cancel-order",
+    { code: "00000", data: { orderId } },
+    "/api/v2/spot/trade/orderInfo",
+    { code: "00000", data: [{ orderId, status: "cancelled" }] },
+  ],
+};
+for (const [venue, host, , , signature] of cases) {
+  test(venue + " SDK signs a targeted cancellation", async () => {
+    const [method, path, result, statusPath, status] = cancels[venue];
+    const scope = nock("https://" + host);
+    let signed = false,
+      targeted = false;
+    scope[method](path)
+      .query(true)
+      .reply(async (req) => {
+        const url = new URL(req.url);
+        const body = await req.text();
+        signed = !!(
+          req.headers.get(signature) ||
+          url.searchParams.get(signature) ||
+          body.includes(signature + "=")
+        );
+        targeted =
+          url.pathname.split("/").includes(orderId) ||
+          url.searchParams.get("orderId") === orderId ||
+          body.includes('"123"') ||
+          body.includes("txid=123");
+        return [200, result];
+      });
+    if (statusPath) scope.get(statusPath).query(true).reply(200, status);
+    const client = await broker(
+      venue,
+      marketFor(venue, "BTC/USDT"),
+      env(venue),
+    );
+    const confirmed = await client.cancel(orderId).catch(() => false);
+    assert.ok(scope.isDone());
+    assert.ok(signed);
+    assert.ok(targeted);
+    assert.ok(confirmed);
+  });
+}
+test("Hyperliquid signs a targeted cancellation", async () => {
+  metadata();
+  const scope = nock("https://api.hyperliquid.xyz");
+  const actions = [];
+  scope
+    .post("/exchange")
+    .twice()
+    .reply(async (req) => {
+      const { signature, action } = await req.json();
+      if (signature?.r && signature.s && signature.v) actions.push(action);
+      return [
+        200,
+        {
+          status: "ok",
+          response: { type: action.type, data: { statuses: ["success"] } },
+        },
+      ];
+    });
+  const client = await broker("hyperliquid", "BTC", env("hyperliquid"));
+  const confirmed = await client.cancel(orderId).catch(() => false);
+  assert.ok(confirmed);
+  assert.deepEqual(actions.find((a) => a.type === "cancel").cancels, [
+    { a: 0, o: 123 },
+  ]);
+});

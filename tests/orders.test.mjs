@@ -104,5 +104,5 @@ test("unknown outcome consumes a slot, simultaneous writes excluded, corrupt jou
   await assert.rejects(execute(small, opts), /timeout/);
   await assert.rejects(execute(small, opts), /Open order/);
   writeFileSync(path, "{}");
-  await assert.rejects(execute(small, opts), TypeError);
+  await assert.rejects(execute(small, opts), /Invalid journal/);
 });

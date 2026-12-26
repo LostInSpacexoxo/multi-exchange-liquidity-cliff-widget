@@ -9,7 +9,8 @@ import {
   venues,
   type Venue,
 } from "./index.js";
-import { execute } from "./journal.js";
+import { credentials } from "./trading.js";
+import { execute, JournalError } from "./journal.js";
 import { preview, snippet } from "./server.js";
 
 const help = `multi-exchange-liquidity-cliff-widget 0.1.0
@@ -167,14 +168,27 @@ async function main() {
     (position !== "inside" && position !== "outside")
   )
     fail(help);
+  if (live) {
+    try {
+      credentials(venue, process.env);
+    } catch {
+      fail("Missing environment credentials for " + venue);
+    }
+  }
   const book = fixture
     ? fixtureBook(venue, symbol)
     : await fetchBook(venue, symbol);
-  const plan = planOrder(book, { symbol, side, venue, position, tick, size });
+  let plan;
+  try {
+    plan = planOrder(book, { symbol, side, venue, position, tick, size });
+  } catch (e) {
+    fail(e instanceof Error ? e.message : "Invalid order plan");
+  }
   print({ fixture, ...(await execute({ plan }, { live })) });
 }
 
-main().catch(() => {
+main().catch((error) => {
+  if (error instanceof JournalError) fail(error.message);
   console.error(
     "Request failed. Check flags, book, tick, credentials, caps and owned-order journal. Reconcile any live action with the venue before retrying.",
   );

@@ -20,20 +20,32 @@ function check(success: boolean) {
   if (!success) throw Error("Order not acknowledged");
 }
 
+export function credentials(venue: Venue, env: NodeJS.ProcessEnv) {
+  function required(field: string) {
+    const v = env[venue.toUpperCase() + "_" + field];
+    if (!v?.trim()) throw Error("Missing credentials");
+    return v;
+  }
+  if (venue === "hyperliquid")
+    return { apiKey: required("PRIVATE_KEY"), apiSecret: "" };
+  return {
+    apiKey: required("API_KEY"),
+    apiSecret: required("API_SECRET"),
+    passphrase: ["bitget", "kucoin", "okx"].includes(venue)
+      ? required("API_PASSPHRASE")
+      : undefined,
+    account: venue === "htx" ? required("ACCOUNT_ID") : undefined,
+  };
+}
+
 // Only the CLI live path creates a signed client. Do not copy SDK errors to output.
 export async function broker(
   venue: Venue,
   symbol: string,
   env: NodeJS.ProcessEnv,
 ): Promise<Broker> {
-  function required(field: string) {
-    const v = env[venue.toUpperCase() + "_" + field];
-    if (!v?.trim()) throw Error("Missing credentials");
-    return v;
-  }
-  const apiKey = required(venue === "hyperliquid" ? "PRIVATE_KEY" : "API_KEY");
+  const { apiKey, apiSecret, passphrase, account } = credentials(venue, env);
   const owner = createHash("sha256").update(apiKey).digest("hex");
-  const apiSecret = venue === "hyperliquid" ? "" : required("API_SECRET");
   switch (venue) {
     case "gateio": {
       const { RestClient } = await import("gateio-api");
@@ -64,7 +76,7 @@ export async function broker(
     case "kucoin": {
       const { SpotClient } = await import("kucoin-api");
       const client = new SpotClient(
-        { apiKey, apiSecret, apiPassphrase: required("API_PASSPHRASE") },
+        { apiKey, apiSecret, apiPassphrase: passphrase },
         network,
       );
       return {
@@ -183,7 +195,7 @@ export async function broker(
     case "htx": {
       const { SpotClient } = await import("@siebly/htx-api");
       const client = new SpotClient({ apiKey, apiSecret }, network);
-      const account = required("ACCOUNT_ID");
+      if (!account) throw Error("Missing account");
       return {
         owner,
         async submit({ price, size, side }) {
@@ -274,7 +286,7 @@ export async function broker(
     case "okx": {
       const { RestClient } = await import("okx-api");
       const client = new RestClient(
-        { apiKey, apiSecret, apiPass: required("API_PASSPHRASE") },
+        { apiKey, apiSecret, apiPass: passphrase! },
         network,
       );
       return {
@@ -303,7 +315,7 @@ export async function broker(
     case "bitget": {
       const { RestClientV2 } = await import("bitget-api");
       const client = new RestClientV2(
-        { apiKey, apiSecret, apiPass: required("API_PASSPHRASE") },
+        { apiKey, apiSecret, apiPass: passphrase! },
         network,
       );
       return {
